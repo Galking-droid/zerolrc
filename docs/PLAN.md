@@ -22,6 +22,7 @@ Three pillars, all required for v0.1:
    - Entries sorted by timestamp, stable for equal timestamps.
 2. **Now playing detection** (Windows)
    - Read the active media session through GSMTC (`Windows.Media.Control` via the `windows` crate): title, artist, playback status and timeline position.
+   - Initial target player for testing: **AIMP** (it registers a Windows SMTC session). Other players that register a GSMTC session are expected to work too.
    - Interpolate the position locally between polls to avoid drift.
    - Match against a local lyrics index built from a lyrics folder (default `C:\Lyrics`, configurable).
 3. **Synchronized overlay**
