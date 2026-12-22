@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
@@ -15,11 +16,42 @@ pub struct WindowsMediaSession {
     manager: SessionManager,
 }
 
+/// One media session as reported by GSMTC, for diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    /// AUMID of the app owning the session (e.g. `AIMP.exe`).
+    pub app_id: String,
+    pub title: String,
+    pub artist: String,
+    pub is_playing: bool,
+    pub position: Duration,
+}
+
 impl WindowsMediaSession {
     pub fn new() -> windows::core::Result<Self> {
         init_mta()?;
         let manager = SessionManager::RequestAsync()?.join()?;
         Ok(Self { manager })
+    }
+
+    /// Every media session currently reported by GSMTC (debug aid).
+    pub fn list_sessions(&self) -> Vec<SessionSummary> {
+        let mut summaries = Vec::new();
+        if let Ok(sessions) = self.manager.GetSessions() {
+            for session in sessions {
+                let Some((app_id, info)) = read_session(&session) else {
+                    continue;
+                };
+                summaries.push(SessionSummary {
+                    app_id,
+                    title: info.title,
+                    artist: info.artist,
+                    is_playing: info.is_playing,
+                    position: info.position,
+                });
+            }
+        }
+        summaries
     }
 }
 
@@ -29,20 +61,23 @@ impl MediaSession for WindowsMediaSession {
         // point at a stale session while another player is the audible one.
         if let Ok(sessions) = self.manager.GetSessions() {
             for session in sessions {
-                if let Some(info) = read_session(&session)
+                if let Some((_, info)) = read_session(&session)
                     && info.is_playing
                 {
                     return Some(info);
                 }
             }
         }
-        read_session(&self.manager.GetCurrentSession().ok()?)
+        read_session(&self.manager.GetCurrentSession().ok()?).map(|(_, info)| info)
     }
 }
 
-fn read_session(
-    session: &windows::Media::Control::GlobalSystemMediaTransportControlsSession,
-) -> Option<NowPlaying> {
+fn read_session(session: &Session) -> Option<(String, NowPlaying)> {
+    let app_id = session
+        .SourceAppUserModelId()
+        .map(|id| id.to_string_lossy())
+        .unwrap_or_default();
+
     let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
     let title = properties
         .Title()
@@ -71,13 +106,16 @@ fn read_session(
         .and_then(|info| info.PlaybackStatus().ok())
         .is_some_and(|status| status == PlaybackStatus::Playing);
 
-    Some(NowPlaying {
-        title,
-        artist,
-        album,
-        position,
-        is_playing,
-    })
+    Some((
+        app_id,
+        NowPlaying {
+            title,
+            artist,
+            album,
+            position,
+            is_playing,
+        },
+    ))
 }
 
 /// Converts a WinRT `TimeSpan` (100-nanosecond ticks) into a [`Duration`].

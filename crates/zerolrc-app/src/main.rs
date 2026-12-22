@@ -13,8 +13,9 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
         [flag] if flag == "--now-playing" => probe_now_playing(),
+        [flag] if flag == "--sessions" => list_sessions(),
         [] => println!("zerolrc-app: overlay not implemented yet (see docs/PLAN.md)"),
-        _ => eprintln!("usage: zerolrc-app [--now-playing]"),
+        _ => eprintln!("usage: zerolrc-app [--now-playing | --sessions]"),
     }
 }
 
@@ -63,6 +64,42 @@ fn probe_now_playing() {
 #[cfg(not(windows))]
 fn probe_now_playing() {
     eprintln!("--now-playing is only supported on Windows for now");
+}
+
+/// Lists every GSMTC session with its source app (debug aid).
+#[cfg(windows)]
+fn list_sessions() {
+    let session = match windows_session::WindowsMediaSession::new() {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!("could not open the media session manager: {error}");
+            return;
+        }
+    };
+
+    let sessions = session.list_sessions();
+    if sessions.is_empty() {
+        println!("no media sessions");
+        return;
+    }
+    for session in sessions {
+        println!(
+            "{} [{}] {} - {}",
+            if session.is_playing {
+                "playing"
+            } else {
+                "paused "
+            },
+            session.app_id,
+            session.artist,
+            session.title,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn list_sessions() {
+    eprintln!("--sessions is only supported on Windows for now");
 }
 
 #[cfg(windows)]
