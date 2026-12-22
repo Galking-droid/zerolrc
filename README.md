@@ -2,7 +2,7 @@
 
 A tiny [MiniLyrics](https://www.crintsoft.com/)-like lyrics companion for synchronized `.lrc` files, written in Rust.
 
-> **Status:** early planning. Nothing usable yet.
+> **Status:** early planning. Nothing usable yet. See [docs/PLAN.md](docs/PLAN.md) for scope and roadmap.
 
 ## Goals
 
