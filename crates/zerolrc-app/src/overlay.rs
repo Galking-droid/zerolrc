@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use egui::{Color32, RichText};
+use egui::Color32;
 
 use zerolrc_core::{LrcFile, LyricsIndex, decode, parse};
 
@@ -14,9 +14,17 @@ use crate::windows_session::WindowsMediaSession;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-const BG: Color32 = Color32::from_rgba_premultiplied(24, 60, 123, 150);
-const FG: Color32 = Color32::from_rgb(0xEC, 0xEC, 0xEC);
-const FG_LOW: Color32 = Color32::from_rgb(0x82, 0x97, 0xBD);
+/// #183C7B at ~35% opacity, premultiplied (from_rgba_unmultiplied is not const).
+const BG_ALPHA: u8 = 90;
+const BG: Color32 = Color32::from_rgba_premultiplied(
+    (0x18 * BG_ALPHA as u16 / 255) as u8,
+    (0x3C * BG_ALPHA as u16 / 255) as u8,
+    (0x7B * BG_ALPHA as u16 / 255) as u8,
+    BG_ALPHA,
+);
+const FG: Color32 = Color32::WHITE;
+const FG_LOW: Color32 = Color32::from_rgb(0xC7, 0xD4, 0xEA);
+const SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 180);
 
 /// What identifies the current song.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,21 +168,17 @@ impl OverlayApp {
                             continue;
                         }
                         if Some(index) == current {
-                            ui.label(RichText::new(&line.text).size(30.0).strong().color(FG));
+                            shadowed_text(ui, &line.text, 30.0, FG);
                         } else {
-                            ui.label(RichText::new(&line.text).size(15.0).color(FG_LOW));
+                            shadowed_text(ui, &line.text, 15.0, FG_LOW);
                         }
                     }
                 }
                 (None, _) => {
-                    ui.label(RichText::new(&self.status).size(18.0).color(FG_LOW));
+                    shadowed_text(ui, &self.status, 18.0, FG_LOW);
                 }
                 (Some(_), None) => {
-                    ui.label(
-                        RichText::new("waiting for playback...")
-                            .size(18.0)
-                            .color(FG_LOW),
-                    );
+                    shadowed_text(ui, "waiting for playback...", 18.0, FG_LOW);
                 }
             }
 
@@ -183,7 +187,7 @@ impl OverlayApp {
                 "{}  ·  offset {:+#} ms  ·  drag to move  ·  ← → offset  ·  Esc close",
                 self.status, self.user_offset_ms,
             );
-            ui.label(RichText::new(hint).size(11.0).color(FG_LOW));
+            shadowed_text(ui, &hint, 11.0, FG_LOW);
         });
     }
 }
@@ -199,4 +203,25 @@ impl eframe::App for OverlayApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
     }
+}
+
+/// Draws text with a dark 1px shadow so it stays readable over any backdrop,
+/// which matters because the window background is mostly transparent.
+fn shadowed_text(ui: &mut egui::Ui, text: &str, size: f32, color: Color32) {
+    let font = egui::FontId::proportional(size);
+    let shadow = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), SHADOW);
+    let main = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let (rect, _) = ui.allocate_exact_size(main.size(), egui::Sense::hover());
+    let pos = rect.min;
+    for delta in [
+        egui::vec2(-1.0, 0.0),
+        egui::vec2(1.0, 0.0),
+        egui::vec2(0.0, -1.0),
+        egui::vec2(0.0, 1.0),
+    ] {
+        ui.painter().galley(pos + delta, shadow.clone(), SHADOW);
+    }
+    ui.painter().galley(pos, main, color);
 }
