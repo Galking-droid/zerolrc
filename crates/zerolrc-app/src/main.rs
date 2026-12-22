@@ -1,9 +1,10 @@
 //! Desktop overlay application for zerolrc.
 //!
-//! Planned: egui/eframe overlay + GSMTC media session on Windows.
 //! See `docs/PLAN.md`.
 
 mod media_session;
+#[cfg(windows)]
+mod overlay;
 #[cfg(windows)]
 mod winamp_session;
 #[cfg(windows)]
@@ -16,9 +17,55 @@ fn main() {
     match args.as_slice() {
         [flag] if flag == "--now-playing" => probe_now_playing(),
         [flag] if flag == "--sessions" => list_sessions(),
-        [] => println!("zerolrc-app: overlay not implemented yet (see docs/PLAN.md)"),
-        _ => eprintln!("usage: zerolrc-app [--now-playing | --sessions]"),
+        [flag, dir] if flag == "--lyrics" => run_overlay(dir),
+        _ => eprintln!("usage: zerolrc-app --lyrics <dir> | --now-playing | --sessions"),
     }
+}
+
+/// Starts the floating lyrics overlay against `lyrics_dir`.
+#[cfg(windows)]
+fn run_overlay(lyrics_dir: &str) {
+    use std::path::PathBuf;
+
+    use eframe::egui;
+    use zerolrc_core::LyricsIndex;
+
+    use crate::overlay::OverlayApp;
+    use crate::windows_session::WindowsMediaSession;
+
+    let lyrics_dir = PathBuf::from(lyrics_dir);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top()
+            .with_inner_size([760.0, 220.0])
+            .with_min_inner_size([320.0, 120.0]),
+        ..Default::default()
+    };
+
+    let result = eframe::run_native(
+        "zerolrc",
+        options,
+        Box::new(move |cc| {
+            let mut visuals = egui::Visuals::dark();
+            visuals.panel_fill = egui::Color32::TRANSPARENT;
+            visuals.window_fill = egui::Color32::TRANSPARENT;
+            cc.egui_ctx.set_visuals(visuals);
+
+            let session = WindowsMediaSession::new().map_err(|error| error.to_string())?;
+            let index = LyricsIndex::scan(&lyrics_dir).map_err(|error| error.to_string())?;
+            Ok(Box::new(OverlayApp::new(session, index)))
+        }),
+    );
+    if let Err(error) = result {
+        eprintln!("could not run the overlay: {error}");
+    }
+}
+
+#[cfg(not(windows))]
+fn run_overlay(_lyrics_dir: &str) {
+    eprintln!("the overlay is only supported on Windows for now");
 }
 
 /// Prints what the system reports playing for a few seconds (debug aid).
