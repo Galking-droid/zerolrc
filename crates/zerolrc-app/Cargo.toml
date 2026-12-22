@@ -1,0 +1,9 @@
+[package]
+name = "zerolrc-app"
+description = "MiniLyrics-like desktop overlay for synchronized .lrc lyrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

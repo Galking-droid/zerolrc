@@ -1,0 +1,9 @@
+[package]
+name = "zerolrc-core"
+description = "Platform-independent core of zerolrc: .lrc parsing, model and matching"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

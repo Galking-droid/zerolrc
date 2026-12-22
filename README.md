@@ -1,5 +1,7 @@
 # zerolrc
 
+[![CI](https://github.com/Galking-droid/zerolrc/actions/workflows/ci.yml/badge.svg)](https://github.com/Galking-droid/zerolrc/actions/workflows/ci.yml)
+
 A tiny [MiniLyrics](https://www.crintsoft.com/)-like lyrics companion for synchronized `.lrc` files, written in Rust.
 
 > **Status:** early planning. Nothing usable yet. See [docs/PLAN.md](docs/PLAN.md) for scope and roadmap.
