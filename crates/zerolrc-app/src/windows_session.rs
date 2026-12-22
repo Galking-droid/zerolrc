@@ -25,6 +25,8 @@ pub struct SessionSummary {
     pub artist: String,
     pub is_playing: bool,
     pub position: Duration,
+    /// Timeline update time in 100 ns ticks since 1601 (raw, for debugging).
+    pub last_updated: i64,
 }
 
 impl WindowsMediaSession {
@@ -39,15 +41,16 @@ impl WindowsMediaSession {
         let mut summaries = Vec::new();
         if let Ok(sessions) = self.manager.GetSessions() {
             for session in sessions {
-                let Some((app_id, info)) = read_session(&session) else {
+                let Some(sample) = read_session(&session) else {
                     continue;
                 };
                 summaries.push(SessionSummary {
-                    app_id,
-                    title: info.title,
-                    artist: info.artist,
-                    is_playing: info.is_playing,
-                    position: info.position,
+                    app_id: sample.app_id,
+                    title: sample.info.title,
+                    artist: sample.info.artist,
+                    is_playing: sample.info.is_playing,
+                    position: sample.info.position,
+                    last_updated: sample.last_updated,
                 });
             }
         }
@@ -57,22 +60,43 @@ impl WindowsMediaSession {
 
 impl MediaSession for WindowsMediaSession {
     fn now_playing(&mut self) -> Option<NowPlaying> {
-        // Prefer any session that is actually playing: GetCurrentSession can
-        // point at a stale session while another player is the audible one.
+        // Several sessions can claim to be playing (e.g. a stale browser
+        // stream next to the actual player), and GetCurrentSession can point
+        // at the stale one. Prefer the playing session whose timeline was
+        // updated most recently.
+        let mut best: Option<Sample> = None;
         if let Ok(sessions) = self.manager.GetSessions() {
             for session in sessions {
-                if let Some((_, info)) = read_session(&session)
-                    && info.is_playing
+                let Some(sample) = read_session(&session) else {
+                    continue;
+                };
+                if !sample.info.is_playing {
+                    continue;
+                }
+                if best
+                    .as_ref()
+                    .is_none_or(|current| sample.last_updated > current.last_updated)
                 {
-                    return Some(info);
+                    best = Some(sample);
                 }
             }
         }
-        read_session(&self.manager.GetCurrentSession().ok()?).map(|(_, info)| info)
+        if let Some(sample) = best {
+            return Some(sample.info);
+        }
+        read_session(&self.manager.GetCurrentSession().ok()?).map(|sample| sample.info)
     }
 }
 
-fn read_session(session: &Session) -> Option<(String, NowPlaying)> {
+/// A session read, with the data needed to pick the freshest one.
+struct Sample {
+    app_id: String,
+    info: NowPlaying,
+    /// Timeline update time (100 ns ticks since 1601), comparable.
+    last_updated: i64,
+}
+
+fn read_session(session: &Session) -> Option<Sample> {
     let app_id = session
         .SourceAppUserModelId()
         .map(|id| id.to_string_lossy())
@@ -93,11 +117,21 @@ fn read_session(session: &Session) -> Option<(String, NowPlaying)> {
         .ok()
         .filter(|album| !album.is_empty());
 
-    let position = session
+    let (position, last_updated) = session
         .GetTimelineProperties()
         .ok()
-        .and_then(|timeline| timeline.Position().ok())
-        .map(timespan_to_duration)
+        .map(|timeline| {
+            (
+                timeline
+                    .Position()
+                    .map(timespan_to_duration)
+                    .unwrap_or_default(),
+                timeline
+                    .LastUpdatedTime()
+                    .map(|time| time.universal_time)
+                    .unwrap_or(0),
+            )
+        })
         .unwrap_or_default();
 
     let is_playing = session
@@ -106,16 +140,17 @@ fn read_session(session: &Session) -> Option<(String, NowPlaying)> {
         .and_then(|info| info.PlaybackStatus().ok())
         .is_some_and(|status| status == PlaybackStatus::Playing);
 
-    Some((
+    Some(Sample {
         app_id,
-        NowPlaying {
+        info: NowPlaying {
             title,
             artist,
             album,
             position,
             is_playing,
         },
-    ))
+        last_updated,
+    })
 }
 
 /// Converts a WinRT `TimeSpan` (100-nanosecond ticks) into a [`Duration`].

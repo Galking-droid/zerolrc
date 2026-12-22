@@ -94,6 +94,10 @@ fn list_sessions() {
             session.artist,
             session.title,
         );
+        println!(
+            "  position: {:?}  last_updated: {}",
+            session.position, session.last_updated
+        );
     }
 }
 
