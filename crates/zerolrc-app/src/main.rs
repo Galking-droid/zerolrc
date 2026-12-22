@@ -5,6 +5,8 @@
 
 mod media_session;
 #[cfg(windows)]
+mod winamp_session;
+#[cfg(windows)]
 mod windows_session;
 
 use std::env;

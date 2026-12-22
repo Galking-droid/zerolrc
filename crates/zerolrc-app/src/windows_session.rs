@@ -7,9 +7,14 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
-use windows::core::init_mta;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::core::{PWSTR, init_mta};
 
 use crate::media_session::{MediaSession, NowPlaying};
+use crate::winamp_session::WinampSession;
 
 /// Reads the active Windows media session (SMTC/GSMTC).
 pub struct WindowsMediaSession {
@@ -60,11 +65,20 @@ impl WindowsMediaSession {
 
 impl MediaSession for WindowsMediaSession {
     fn now_playing(&mut self) -> Option<NowPlaying> {
+        // Live position from a Winamp-API player (e.g. AIMP), if any: AIMP's
+        // SMTC plugin reports metadata but no timeline.
+        let winamp = WinampSession::find().and_then(|session| {
+            let state = session.state()?;
+            let exe = session.process_id().and_then(process_file_name);
+            Some((exe, state))
+        });
+
         // Several sessions can claim to be playing (e.g. a stale browser
         // stream next to the actual player), and GetCurrentSession can point
-        // at the stale one. Prefer the playing session whose timeline was
-        // updated most recently.
-        let mut best: Option<Sample> = None;
+        // at the stale one. Prefer the Winamp-API player when it is playing,
+        // then the playing session whose timeline was updated most recently.
+        let mut freshest: Option<Sample> = None;
+        let mut winamp_playing: Option<NowPlaying> = None;
         if let Ok(sessions) = self.manager.GetSessions() {
             for session in sessions {
                 let Some(sample) = read_session(&session) else {
@@ -73,18 +87,51 @@ impl MediaSession for WindowsMediaSession {
                 if !sample.info.is_playing {
                     continue;
                 }
-                if best
+                if let Some((exe, state)) = &winamp
+                    && state.is_playing
+                    && exe
+                        .as_deref()
+                        .is_some_and(|exe| exe.eq_ignore_ascii_case(&sample.app_id))
+                {
+                    let mut info = sample.info.clone();
+                    info.position = state.position;
+                    winamp_playing = Some(info);
+                }
+                if freshest
                     .as_ref()
                     .is_none_or(|current| sample.last_updated > current.last_updated)
                 {
-                    best = Some(sample);
+                    freshest = Some(sample);
                 }
             }
         }
-        if let Some(sample) = best {
+
+        if let Some(info) = winamp_playing {
+            return Some(info);
+        }
+        if let Some(sample) = freshest {
             return Some(sample.info);
         }
         read_session(&self.manager.GetCurrentSession().ok()?).map(|sample| sample.info)
+    }
+}
+
+/// File name (e.g. `AIMP.exe`) of the executable owning `pid`.
+fn process_file_name(pid: u32) -> Option<String> {
+    unsafe {
+        let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let result = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        );
+        let _ = CloseHandle(handle);
+        result.ok()?;
+        let path = String::from_utf16_lossy(&buffer[..size as usize]);
+        path.rsplit('\\').next().map(str::to_owned)
     }
 }
 
