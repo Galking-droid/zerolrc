@@ -110,6 +110,7 @@ pub struct LyricWord {
 - **Lyrics copyright:** lyrics are copyrighted content. Test fixtures must be synthetic or public-domain snippets; never commit real lyrics from the local folder.
 - **Clock drift:** the media session position and the actual audio output can differ by tens of ms; the manual offset exists precisely for this.
 - **GSMTC coverage:** old players (e.g. classic Winamp) may not register a session; window-title sniffing could be a later fallback.
+- **AIMP:** it does not publish an SMTC session natively. The official "Windows 10 Media Control" plugin (2023) makes it visible to GSMTC but reports **no timeline** (position 0), so it is not enough for synced lyrics. Planned v0.2 backend: read AIMP through the Winamp IPC emulation it exposes (`Winamp v1.x` window class, `AIMP2_RemoteInfo` for the native API) to get the playback position.
 - **Encoding chaos:** expect GBK/Shift-JIS/UTF-16 mixed in the same folder.
 
 ## Development conventions
