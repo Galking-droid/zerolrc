@@ -25,44 +25,59 @@ impl WindowsMediaSession {
 
 impl MediaSession for WindowsMediaSession {
     fn now_playing(&mut self) -> Option<NowPlaying> {
-        let session = self.manager.GetCurrentSession().ok()?;
-
-        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-        let title = properties
-            .Title()
-            .map(|title| title.to_string_lossy())
-            .unwrap_or_default();
-        let artist = properties
-            .Artist()
-            .map(|artist| artist.to_string_lossy())
-            .unwrap_or_default();
-        let album = properties
-            .AlbumTitle()
-            .map(|album| album.to_string_lossy())
-            .ok()
-            .filter(|album| !album.is_empty());
-
-        let position = session
-            .GetTimelineProperties()
-            .ok()
-            .and_then(|timeline| timeline.Position().ok())
-            .map(timespan_to_duration)
-            .unwrap_or_default();
-
-        let is_playing = session
-            .GetPlaybackInfo()
-            .ok()
-            .and_then(|info| info.PlaybackStatus().ok())
-            .is_some_and(|status| status == PlaybackStatus::Playing);
-
-        Some(NowPlaying {
-            title,
-            artist,
-            album,
-            position,
-            is_playing,
-        })
+        // Prefer any session that is actually playing: GetCurrentSession can
+        // point at a stale session while another player is the audible one.
+        if let Ok(sessions) = self.manager.GetSessions() {
+            for session in sessions {
+                if let Some(info) = read_session(&session)
+                    && info.is_playing
+                {
+                    return Some(info);
+                }
+            }
+        }
+        read_session(&self.manager.GetCurrentSession().ok()?)
     }
+}
+
+fn read_session(
+    session: &windows::Media::Control::GlobalSystemMediaTransportControlsSession,
+) -> Option<NowPlaying> {
+    let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+    let title = properties
+        .Title()
+        .map(|title| title.to_string_lossy())
+        .unwrap_or_default();
+    let artist = properties
+        .Artist()
+        .map(|artist| artist.to_string_lossy())
+        .unwrap_or_default();
+    let album = properties
+        .AlbumTitle()
+        .map(|album| album.to_string_lossy())
+        .ok()
+        .filter(|album| !album.is_empty());
+
+    let position = session
+        .GetTimelineProperties()
+        .ok()
+        .and_then(|timeline| timeline.Position().ok())
+        .map(timespan_to_duration)
+        .unwrap_or_default();
+
+    let is_playing = session
+        .GetPlaybackInfo()
+        .ok()
+        .and_then(|info| info.PlaybackStatus().ok())
+        .is_some_and(|status| status == PlaybackStatus::Playing);
+
+    Some(NowPlaying {
+        title,
+        artist,
+        album,
+        position,
+        is_playing,
+    })
 }
 
 /// Converts a WinRT `TimeSpan` (100-nanosecond ticks) into a [`Duration`].
