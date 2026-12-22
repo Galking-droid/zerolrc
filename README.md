@@ -4,13 +4,39 @@
 
 A tiny [MiniLyrics](https://www.crintsoft.com/)-like lyrics companion for synchronized `.lrc` files, written in Rust.
 
-> **Status:** early planning. Nothing usable yet. See [docs/PLAN.md](docs/PLAN.md) for scope and roadmap.
+> **Status:** v0.1 MVP working on Windows: floating overlay synced with the playing song. See [docs/PLAN.md](docs/PLAN.md) for scope and roadmap.
 
 ## Goals
 
 - Read, display and follow synchronized `.lrc` lyrics in time with the music.
 - Handle the `.lrc` files already on disk (e.g. a local lyrics folder), including multi-timestamp lines and metadata tags (`[ti:]`, `[ar:]`, `[al:]`, `[by:]`, `[offset:]`).
 - Stay small and fast: a single lightweight binary.
+
+## Usage
+
+Settings are stored in `%APPDATA%\zerolrc\settings.toml`.
+
+```sh
+# first run: start the overlay and remember the lyrics folder
+zerolrc-app --lyrics C:\Lyrics
+
+# later runs
+zerolrc-app --overlay
+
+# optionally follow one player when several are active (GSMTC app id)
+zerolrc-app --prefer AIMP.exe
+
+# diagnostics
+zerolrc-app --now-playing
+zerolrc-app --sessions
+
+# command-line tools for .lrc files
+zerolrc-cli scan <dir>
+zerolrc-cli parse <file>
+zerolrc-cli match <dir> <artist> <title>
+```
+
+Overlay keys: drag to move, `←`/`→` adjust the offset (±100 ms, saved per song), `Esc` closes.
 
 ## AI assistance
 

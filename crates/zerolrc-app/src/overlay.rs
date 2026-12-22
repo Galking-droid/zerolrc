@@ -10,6 +10,7 @@ use egui::Color32;
 use zerolrc_core::{LrcFile, LyricsIndex, decode, parse};
 
 use crate::media_session::{MediaSession, PositionTracker};
+use crate::settings::Settings;
 use crate::windows_session::WindowsMediaSession;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -36,6 +37,7 @@ struct SongKey {
 pub struct OverlayApp {
     session: WindowsMediaSession,
     index: LyricsIndex,
+    settings: Settings,
     tracker: PositionTracker,
     last_poll: Option<Instant>,
     song: Option<SongKey>,
@@ -47,10 +49,11 @@ pub struct OverlayApp {
 }
 
 impl OverlayApp {
-    pub fn new(session: WindowsMediaSession, index: LyricsIndex) -> Self {
+    pub fn new(session: WindowsMediaSession, index: LyricsIndex, settings: Settings) -> Self {
         Self {
             session,
             index,
+            settings,
             tracker: PositionTracker::default(),
             last_poll: None,
             song: None,
@@ -87,8 +90,13 @@ impl OverlayApp {
         };
         if self.song.as_ref() != Some(&key) {
             self.load_lyrics(&key);
+            self.user_offset_ms = self
+                .settings
+                .offsets_ms
+                .get(&Settings::offset_key(&key.artist, &key.title))
+                .copied()
+                .unwrap_or(0);
             self.song = Some(key);
-            self.user_offset_ms = 0;
         }
     }
 
@@ -138,6 +146,17 @@ impl OverlayApp {
         }
         if later {
             self.user_offset_ms += 100;
+        }
+        if (earlier || later)
+            && let Some(song) = &self.song
+        {
+            self.settings.offsets_ms.insert(
+                Settings::offset_key(&song.artist, &song.title),
+                self.user_offset_ms,
+            );
+            if let Err(error) = self.settings.save() {
+                self.status = format!("could not save settings: {error}");
+            }
         }
     }
 

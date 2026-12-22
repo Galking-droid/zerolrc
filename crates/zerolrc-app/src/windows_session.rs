@@ -19,6 +19,7 @@ use crate::winamp_session::WinampSession;
 /// Reads the active Windows media session (SMTC/GSMTC).
 pub struct WindowsMediaSession {
     manager: SessionManager,
+    preferred_app: Option<String>,
 }
 
 /// One media session as reported by GSMTC, for diagnostics.
@@ -38,7 +39,16 @@ impl WindowsMediaSession {
     pub fn new() -> windows::core::Result<Self> {
         init_mta()?;
         let manager = SessionManager::RequestAsync()?.join()?;
-        Ok(Self { manager })
+        Ok(Self {
+            manager,
+            preferred_app: None,
+        })
+    }
+
+    /// Follows `app` (a GSMTC app id like `AIMP.exe`) when set, regardless of
+    /// which session Windows considers current.
+    pub fn set_preferred_app(&mut self, app: Option<String>) {
+        self.preferred_app = app;
     }
 
     /// Every media session currently reported by GSMTC (debug aid).
@@ -73,46 +83,56 @@ impl MediaSession for WindowsMediaSession {
             Some((exe, state))
         });
 
-        // Several sessions can claim to be playing (e.g. a stale browser
-        // stream next to the actual player), and GetCurrentSession can point
-        // at the stale one. Prefer the Winamp-API player when it is playing,
-        // then the playing session whose timeline was updated most recently.
-        let mut freshest: Option<Sample> = None;
-        let mut winamp_playing: Option<NowPlaying> = None;
+        let mut samples: Vec<Sample> = Vec::new();
         if let Ok(sessions) = self.manager.GetSessions() {
             for session in sessions {
-                let Some(sample) = read_session(&session) else {
-                    continue;
-                };
-                if !sample.info.is_playing {
-                    continue;
-                }
-                if let Some((exe, state)) = &winamp
-                    && state.is_playing
-                    && exe
-                        .as_deref()
-                        .is_some_and(|exe| exe.eq_ignore_ascii_case(&sample.app_id))
-                {
-                    let mut info = sample.info.clone();
-                    info.position = state.position;
-                    winamp_playing = Some(info);
-                }
-                if freshest
-                    .as_ref()
-                    .is_none_or(|current| sample.last_updated > current.last_updated)
-                {
-                    freshest = Some(sample);
+                if let Some(sample) = read_session(&session) {
+                    samples.push(sample);
                 }
             }
         }
 
-        if let Some(info) = winamp_playing {
-            return Some(info);
+        // Selection order: the preferred app (MiniLyrics-style "choose once"),
+        // the Winamp-API player when it is playing, the freshest playing
+        // timeline, and finally the freshest session of any kind.
+        let preferred = self.preferred_app.as_deref().and_then(|app| {
+            samples
+                .iter()
+                .find(|sample| sample.app_id.eq_ignore_ascii_case(app))
+        });
+        let winamp_sample = winamp
+            .as_ref()
+            .filter(|(_, state)| state.is_playing)
+            .and_then(|(exe, _)| {
+                let exe = exe.as_deref()?;
+                samples
+                    .iter()
+                    .find(|sample| sample.app_id.eq_ignore_ascii_case(exe))
+            });
+        let freshest_playing = samples
+            .iter()
+            .filter(|sample| sample.info.is_playing)
+            .max_by_key(|sample| sample.last_updated);
+        let freshest = samples.iter().max_by_key(|sample| sample.last_updated);
+
+        let chosen = preferred
+            .or(winamp_sample)
+            .or(freshest_playing)
+            .or(freshest)?;
+        let mut info = chosen.info.clone();
+
+        // The Winamp IPC gives a live, millisecond-accurate position for its
+        // player, better than the SMTC timeline (or filling it when absent).
+        if let Some((exe, state)) = &winamp
+            && exe
+                .as_deref()
+                .is_some_and(|exe| exe.eq_ignore_ascii_case(&chosen.app_id))
+        {
+            info.position = state.position;
+            info.is_playing = state.is_playing;
         }
-        if let Some(sample) = freshest {
-            return Some(sample.info);
-        }
-        read_session(&self.manager.GetCurrentSession().ok()?).map(|sample| sample.info)
+
+        Some(info)
     }
 }
 

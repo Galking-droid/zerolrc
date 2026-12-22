@@ -10,3 +10,6 @@ repository.workspace = true
 zerolrc-core.workspace = true
 eframe = "0.38.1"
 windows = { version = "0.101.0", features = ["Media", "Media_Control", "Foundation", "Foundation_Collections", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+dirs = "7.0.0"

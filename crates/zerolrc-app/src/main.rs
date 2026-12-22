@@ -5,6 +5,7 @@
 mod media_session;
 #[cfg(windows)]
 mod overlay;
+mod settings;
 #[cfg(windows)]
 mod winamp_session;
 #[cfg(windows)]
@@ -17,23 +18,48 @@ fn main() {
     match args.as_slice() {
         [flag] if flag == "--now-playing" => probe_now_playing(),
         [flag] if flag == "--sessions" => list_sessions(),
-        [flag, dir] if flag == "--lyrics" => run_overlay(dir),
-        _ => eprintln!("usage: zerolrc-app --lyrics <dir> | --now-playing | --sessions"),
+        [flag] if flag == "--overlay" => run_overlay(None),
+        [flag, dir] if flag == "--lyrics" => run_overlay(Some(dir)),
+        [flag, app] if flag == "--prefer" => set_preferred_app(app),
+        _ => eprintln!(
+            "usage: zerolrc-app --lyrics <dir> | --overlay | --prefer <app> | --now-playing | --sessions"
+        ),
     }
 }
 
-/// Starts the floating lyrics overlay against `lyrics_dir`.
-#[cfg(windows)]
-fn run_overlay(lyrics_dir: &str) {
-    use std::path::PathBuf;
+/// Saves the preferred player so the overlay follows it.
+fn set_preferred_app(app: &str) {
+    let mut settings = settings::Settings::load();
+    settings.preferred_app = Some(app.to_owned());
+    match settings.save() {
+        Ok(()) => println!("preferred app set to {app}"),
+        Err(error) => eprintln!("could not save settings: {error}"),
+    }
+}
 
+/// Starts the floating lyrics overlay.
+#[cfg(windows)]
+fn run_overlay(lyrics_dir: Option<&str>) {
     use eframe::egui;
     use zerolrc_core::LyricsIndex;
 
     use crate::overlay::OverlayApp;
+    use crate::settings::Settings;
     use crate::windows_session::WindowsMediaSession;
 
-    let lyrics_dir = PathBuf::from(lyrics_dir);
+    let mut settings = Settings::load();
+    if let Some(dir) = lyrics_dir {
+        settings.lyrics_dir = Some(std::path::PathBuf::from(dir));
+    }
+    let Some(lyrics_dir) = settings.lyrics_dir.clone() else {
+        eprintln!("no lyrics folder configured: pass --lyrics <dir> once");
+        return;
+    };
+    // Remember the folder for the next runs.
+    if let Err(error) = settings.save() {
+        eprintln!("could not save settings: {error}");
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_decorations(false)
@@ -53,9 +79,10 @@ fn run_overlay(lyrics_dir: &str) {
             visuals.window_fill = egui::Color32::TRANSPARENT;
             cc.egui_ctx.set_visuals(visuals);
 
-            let session = WindowsMediaSession::new().map_err(|error| error.to_string())?;
+            let mut session = WindowsMediaSession::new().map_err(|error| error.to_string())?;
+            session.set_preferred_app(settings.preferred_app.clone());
             let index = LyricsIndex::scan(&lyrics_dir).map_err(|error| error.to_string())?;
-            Ok(Box::new(OverlayApp::new(session, index)))
+            Ok(Box::new(OverlayApp::new(session, index, settings)))
         }),
     );
     if let Err(error) = result {
@@ -64,7 +91,7 @@ fn run_overlay(lyrics_dir: &str) {
 }
 
 #[cfg(not(windows))]
-fn run_overlay(_lyrics_dir: &str) {
+fn run_overlay(_lyrics_dir: Option<&str>) {
     eprintln!("the overlay is only supported on Windows for now");
 }
 
