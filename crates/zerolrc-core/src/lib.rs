@@ -3,8 +3,10 @@
 //! This crate must not contain UI or platform-specific code so it stays
 //! testable on any OS.
 
+mod matching;
 mod parser;
 
+pub use matching::{IndexEntry, LyricsIndex, Match, normalize};
 pub use parser::{ParseResult, Warning, WarningKind, decode, parse, parse_bytes};
 
 use std::time::Duration;
