@@ -7,14 +7,15 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use zerolrc_core::{WarningKind, decode, parse};
+use zerolrc_core::{LyricsIndex, WarningKind, decode, parse};
 
 const USAGE: &str = "\
 Usage: zerolrc-cli <command>
 
 Commands:
-  parse <file>   Parse one .lrc file and print a summary
-  scan <dir>     Parse every .lrc/.txt file in a directory and print stats
+  parse <file>              Parse one .lrc file and print a summary
+  scan <dir>                Parse every .lrc/.txt file in a directory and print stats
+  match <dir> <artist> <title>  Find candidate lyrics files for a song
 ";
 
 fn main() -> ExitCode {
@@ -22,11 +23,37 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [cmd, path] if cmd == "parse" => run_parse(Path::new(path)),
         [cmd, path] if cmd == "scan" => run_scan(Path::new(path)),
+        [cmd, dir, artist, title] if cmd == "match" => run_match(Path::new(dir), artist, title),
         _ => {
             eprint!("{USAGE}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_match(dir: &Path, artist: &str, title: &str) -> ExitCode {
+    let index = match LyricsIndex::scan(dir) {
+        Ok(index) => index,
+        Err(error) => {
+            eprintln!("{}: {error}", dir.display());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("Indexed {} files in {}", index.len(), dir.display());
+    let matches = index.find_all(title, artist);
+    if matches.is_empty() {
+        println!("No candidates for \"{artist} - {title}\"");
+        return ExitCode::SUCCESS;
+    }
+    for candidate in matches.iter().take(5) {
+        println!(
+            "  [{:3}] {}",
+            candidate.score,
+            candidate.entry.path.display()
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn run_parse(path: &Path) -> ExitCode {
