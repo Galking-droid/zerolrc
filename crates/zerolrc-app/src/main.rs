@@ -82,7 +82,9 @@ fn run_overlay(lyrics_dir: Option<&str>) {
             let mut session = WindowsMediaSession::new().map_err(|error| error.to_string())?;
             session.set_preferred_app(settings.preferred_app.clone());
             let index = LyricsIndex::scan(&lyrics_dir).map_err(|error| error.to_string())?;
-            Ok(Box::new(OverlayApp::new(session, index, settings)))
+            Ok(Box::new(OverlayApp::new(
+                session, index, settings, lyrics_dir,
+            )))
         }),
     );
     if let Err(error) = result {

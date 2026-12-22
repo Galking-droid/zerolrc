@@ -20,6 +20,8 @@ pub struct Settings {
     pub preferred_app: Option<String>,
     /// Per-song offset in ms, keyed by [`Settings::offset_key`].
     pub offsets_ms: BTreeMap<String, i64>,
+    /// Lyrics file chosen by the user for songs with several matches.
+    pub chosen_files: BTreeMap<String, PathBuf>,
 }
 
 impl Settings {
@@ -84,6 +86,10 @@ mod tests {
         settings
             .offsets_ms
             .insert("linkin park - burn it down".to_owned(), 300);
+        settings.chosen_files.insert(
+            "ac dc - are you ready".to_owned(),
+            PathBuf::from(r"C:\Lyrics\AC_DC - ARE YOU READY.lrc"),
+        );
 
         let text = toml::to_string_pretty(&settings).unwrap();
         let back: Settings = toml::from_str(&text).unwrap();
